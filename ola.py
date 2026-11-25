@@ -9,5 +9,6 @@ resp = client.messages.create(
     system="Você é um assistente de uma instituição financeira. Responda em francês.",
     messages=[{"role": "user", "content": "Explique o que é um REER em 3 frases."}],
 )
-print(resp.content[0].text)
+texto = "".join(b.text for b in resp.content if b.type == "text")
+print(texto)
 print("tokens entrada/saída:", resp.usage.input_tokens, resp.usage.output_tokens)
