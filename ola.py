@@ -1,20 +1,13 @@
-from dotenv import load_dotenv
 import anthropic
-
-load_dotenv()  # lê a chave do arquivo .env
-
-MODEL = "claude-sonnet-5-5"
-
-client = anthropic.Anthropic()
-
-resposta = client.messages.create(
+from dotenv import load_dotenv
+load_dotenv()                   # lê a chave do arquivo .env (Cap. 3)
+client = anthropic.Anthropic()  # usa ANTHROPIC_API_KEY
+MODEL = "claude-sonnet-5-5"     # ajuste para o modelo que sua conta oferece
+resp = client.messages.create(
     model=MODEL,
-    max_tokens=200,
-    messages=[
-        {"role": "user", "content": "Explique em duas frases o que é um token em um LLM."}
-    ],
+    max_tokens=500,
+    system="Você é um assistente de uma instituição financeira. Responda em francês.",
+    messages=[{"role": "user", "content": "Explique o que é um REER em 3 frases."}],
 )
-
-print(resposta.content[0].text)
-print("Tokens de entrada:", resposta.usage.input_tokens)
-print("Tokens de saída:", resposta.usage.output_tokens)
+print(resp.content[0].text)
+print("tokens entrada/saída:", resp.usage.input_tokens, resp.usage.output_tokens)
