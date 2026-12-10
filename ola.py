@@ -36,8 +36,16 @@ def buscar(pergunta: str, k: int = 4) -> list[dict]:
     q = modelo.encode([pergunta], normalize_embeddings=True)[0]
     melhores = np.argsort(-(emb @ q))[:k]
     return [chunks[i] for i in melhores]
+
+LIMIAR = 0.45   # calibrado com 5 perguntas; revisar quando o conjunto crescer
+
 def responder(pergunta: str) -> str:
-    achados = buscar(pergunta)
+    q = modelo.encode([pergunta], normalize_embeddings=True)[0]
+    notas = emb @ q
+    if notas.max() < LIMIAR:
+        return "Não encontrei essa informação nas políticas."   # sem chamar o modelo
+    achados = [chunks[i] for i in np.argsort(-notas)[:4]]
+    ...  # daqui para baixo, igual ao que você já tem
     contexto = "\n\n".join(f"[{i + 1}] ({c['fonte']}) {c['texto']}"
                             for i, c in enumerate(achados))
     r = client.messages.create(
