@@ -1,0 +1,5 @@
+Política de férias da Seguradora Exemplo.
+Funcionários com até 2 anos de casa têm 20 dias de férias por ano.
+De 2 a 5 anos de casa, são 25 dias. Acima de 5 anos, 30 dias.
+As férias podem ser divididas em até 2 períodos. Com aprovação do gestor,
+é possível dividir em 3 períodos, desde que nenhum seja menor que 5 dias.
