@@ -1,8 +1,3 @@
-"""Assistente de políticas: RAG mínimo com citações e recusa por limiar.
-
-Uso como módulo:   from rag import responder
-Uso no terminal:   python rag.py   (faz perguntas em modo interativo)
-"""
 from pathlib import Path
 
 import anthropic
