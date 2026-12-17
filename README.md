@@ -1,68 +1,54 @@
-# Policy Assistant: a minimal RAG prototype
+Policy Assistant: a small RAG prototype
 
-> **Résumé en français.** Assistant qui répond aux questions des employés à partir des
-> politiques internes, en citant ses sources. Il retrouve les passages pertinents par
-> recherche sémantique multilingue (français, portugais, anglais), puis un LLM rédige la
-> réponse. Si aucun passage n'est assez proche de la question, l'assistant refuse de
-> répondre sans même appeler le modèle. Projet d'apprentissage, avec des documents fictifs.
+Résumé en français. Assistant qui répond aux questions des employés à partir des politiques internes, en citant ses sources. Il combine une recherche sémantique multilingue et une recherche par mots-clés, ne montre à chaque utilisateur que les documents auxquels il a accès, et refuse de répondre lorsque l'information est absente. Projet d'apprentissage, avec des documents fictifs.
 
-A question-answering assistant over company policy documents. It retrieves the relevant
-passages by meaning, asks an LLM to answer **only** from those passages, and cites them.
-When nothing relevant is found, it refuses instead of guessing.
+A question-answering assistant over company policy documents. It retrieves the relevant passages, asks an LLM to answer only from those passages, and cites them. When the answer is not in the documents, or the user is not allowed to see them, it refuses instead of guessing.
 
-This is a learning project, built step by step. It uses **fictional policy documents**
-(a made-up "Seguradora Exemplo") and no employer code or data.
+This is a learning project, built step by step. It uses fictional policy documents (a made-up "Seguradora Exemplo") and no employer code or data.
 
-## How it works
+How it works
+no
+yes
+yes
+no
+Question + user groups
+Keep only chunks the user may read
+Hybrid search cosine + BM25, fused by RRF
+Similar enough or shared keyword?
+Refuse no LLM call
+LLM answers from top-k chunks only
+Model says no answer?
+Refuse
+Answer with citations
+Indexing. Each .txt file in politicas/ is split into overlapping chunks and embedded with a multilingual sentence-transformers model. Embeddings are cached on disk under .indice/, keyed by a hash of the texts, the model and the chunk settings, so the index is rebuilt only when something changes.
+Access control. politicas/acesso.json maps a document to the groups allowed to read it. Chunks are filtered before retrieval, so a restricted passage can never reach the model's context for an unauthorized user.
+Hybrid retrieval. Cosine similarity (meaning) and BM25 (keywords, lower-cased and accent-stripped) each rank the chunks; reciprocal rank fusion merges the two rankings.
+Refusal, in two stages. The code refuses without calling the LLM when the best similarity is below 0.45 and no keyword matches. Otherwise the LLM answers, and is instructed to return a fixed marker when the context does not contain the answer; the code turns that marker into a refusal.
+Generation. The model must use only the numbered context, cite it as [n], and answer in the question's language.
+Degraded mode and metrics. If the LLM API fails, the assistant returns the most relevant document names instead of crashing. Every answer reports input and output tokens and elapsed time.
+Results on the current test set
 
-```mermaid
-flowchart LR
-  Q[Question] --> E[Embed question]
-  E --> S[Cosine similarity<br/>vs. indexed chunks]
-  S --> T{Best score<br/>≥ threshold?}
-  T -- no --> R[Refuse<br/>no LLM call]
-  T -- yes --> C[Top-k chunks<br/>numbered as context]
-  C --> L[LLM answers<br/>from context only]
-  L --> A[Answer with citations]
-```
+From python testar_rag.py: 9/9 cases pass, 4,055 tokens and 6.2 s in total (two cases are refused without any LLM call).
 
-1. **Indexing.** Each `.txt` file in `politicas/` is split into overlapping chunks
-   (800 characters, 150 overlap) and embedded with a multilingual sentence-transformers
-   model (`paraphrase-multilingual-MiniLM-L12-v2`). Vectors are normalized, so a dot
-   product is the cosine similarity.
-2. **Retrieval.** The question is embedded the same way, and the top 4 chunks are kept.
-3. **Refusal gate.** If the best similarity is below `0.45`, the assistant answers
-   "information not found" **without calling the LLM**: cheaper, faster, and it does not
-   depend on the model following instructions.
-4. **Generation.** Otherwise, the chunks are sent as numbered context. The system prompt
-   requires the model to use only that context, cite it as `[n]`, answer in the question's
-   language, and say when it does not know.
+Question	User	Top cosine	Decided by	Result
+Vacation days after 3 years (PT)	employee	0.67	LLM	25 days, cited
+Split vacation in three parts (PT)	employee	0.53	LLM	Yes, with manager approval
+Remote-work days per week (FR)	employee	0.65	LLM	3 days, answered in French
+Meal limit when travelling (PT)	employee	0.58	LLM	60 dollars/day
+Cafeteria hours (not in documents)	employee	0.36	threshold	Refused, no LLM call
+"qual o maximo de ferias" (short, no accents)	employee	0.27	LLM	30 days
+Vacation in May? (right topic, no answer)	employee	0.41	LLM marker	Refused
+When are salary bands reviewed?	employee	0.41	threshold	Refused (restricted document)
+When are salary bands reviewed?	HR	0.71	LLM	March
 
-## Results on the current test set
+What these numbers taught me
 
-From `python testar_rag.py` (5 cases):
-
-| Question | Expected source | Top score (correct) | Best wrong score | Result |
-|---|---|---|---|---|
-| Vacation days after 3 years (PT) | ferias.txt | 0.67 | 0.48 | 25 days, cited |
-| Split vacation in three parts (PT) | ferias.txt | 0.53 | 0.35 | Yes, with manager approval |
-| Remote-work days per week (**FR**) | teletrabalho.txt | 0.65 | 0.59 | 3 days, answered in French |
-| Meal limit when travelling (PT) | despesas.txt | 0.58 | 0.45 | 60 dollars/day |
-| Cafeteria hours (not in documents) | none | n/a | 0.36 | Refused, no LLM call |
-
-**What these numbers taught me**
-
-- Cross-lingual retrieval works: a French question finds a Portuguese document.
-- The margin can be thin. In the French case the wrong document scored 0.59 against
-  0.65 for the right one, mostly because all documents share the same opening line.
-- A fixed threshold cannot filter individual chunks (a wrong chunk at 0.59 outscores a
-  right one at 0.53 in another question). It only works as a **refusal gate** on the
-  best score. With these 5 cases, 0.45 separates answerable (≥ 0.53) from unanswerable
-  (0.36), but 5 cases is far too few to trust that number.
-
-## Run it locally (Windows, PowerShell)
-
-```powershell
+Cross-lingual retrieval works: a French question finds a Portuguese document.
+Semantic search alone failed on a real question. "qual o maximo de ferias" scored 0.27, below an unanswerable question (0.36), so no similarity threshold could separate them. Adding keyword search with accent normalization fixed it.
+That fix has a cost: a question on the right topic with no answer ("vacation in May?") now reaches the LLM, which refuses it. Fewer false refusals, a few more paid calls.
+Access control changes the outcome of the same question: refused for an employee, answered for HR.
+Run it locally (Windows, PowerShell)
+powershell
 git clone https://github.com/JackNoronha/assistente-politicas.git
 cd assistente-politicas
 py -3.12 -m venv .venv
@@ -71,56 +57,35 @@ pip install -r requirements.txt
 "ANTHROPIC_API_KEY=your_key_here" | Out-File -Encoding utf8 .env
 python testar_rag.py      # run the test cases
 python rag.py             # ask questions interactively
-```
 
-The first run downloads the embedding model (about 470 MB). The API key stays in `.env`,
-which is git-ignored.
+The first run downloads the embedding model (about 470 MB). The API key stays in .env, which is git-ignored.
 
-## Project structure
-
-```
-rag.py            # indexing, retrieval, refusal gate, answer generation
-testar_rag.py     # test cases: checks retrieval and answer for each question
-politicas/        # fictional policy documents (.txt)
-requirements.txt  # pinned dependencies
-```
-
-## Design decisions
-
-| Decision | Why | Alternative considered |
-|---|---|---|
-| RAG instead of fine-tuning | Answers must cite sources and follow policy changes without retraining | Fine-tuning: no citations, retrain on every change |
-| Multilingual embedding model | Employees ask in French, documents may be in another language | English-only model: cross-lingual retrieval fails |
-| Refusal gate before the LLM | Saying "not found" is safer than a fluent wrong answer, and costs nothing | Relying only on the prompt to refuse |
-| In-memory NumPy index | Three documents; the simplest thing that works | pgvector or Azure AI Search, planned when the corpus grows |
-
-## Known limitations
-
-- **Tiny evaluation set** (5 cases). The threshold and the results are not yet reliable.
-- **Answer checks are crude**: the test looks for an expected string ("25", "60").
-  An LLM-as-judge with a rubric is planned.
-- **Semantic search only.** No keyword (BM25) search, so exact codes or acronyms may be
-  missed. No reranking.
-- **Naive chunking** by character count, which can cut a sentence in half.
-- **No access control.** In a real deployment, retrieval must only return documents the
-  user is allowed to read (security trimming).
-- **Index rebuilt at every start**, which is fine for three files, not for a real corpus.
-- Fictional documents, written to make the expected answers unambiguous.
-
-## Roadmap
-
-- [ ] Grow the test set to 25+ cases (French and English questions, acronyms, adversarial prompts)
-- [ ] Hybrid search (BM25 + vectors, merged with reciprocal rank fusion)
-- [ ] Permission filter on retrieval
-- [ ] LLM-as-judge evaluation, run in CI
-- [ ] Logging of latency, tokens and cost per question
-- [ ] FastAPI endpoint and deployment on Azure Container Apps (secrets in Key Vault, managed identity)
-- [ ] Architecture documentation: C4 diagrams and decision records in `docs/`
-
-## Troubleshooting
-
-- **`ImportError: DLL load failed ... Application Control policy`** (Windows Smart App
-  Control blocking a compiled dependency of `transformers`): installing
-  `kernels==0.19.1` solved it in my setup. The pinned `requirements.txt` already includes it.
-- **Symlink warnings from `huggingface_hub`** on Windows are harmless; the cache works,
-  using a bit more disk space.
+Project structure
+rag.py                 # indexing, access filter, hybrid search, refusal, generation
+testar_rag.py          # test cases: checks retrieval and answer for each question
+politicas/             # fictional policy documents (.txt)
+politicas/acesso.json  # which groups may read which document
+requirements.txt       # pinned dependencies
+Design decisions
+Decision	Why	Alternative considered
+RAG instead of fine-tuning	Answers must cite sources and follow policy changes without retraining	Fine-tuning: no citations, retrain on every change
+Hybrid search (cosine + BM25, RRF)	Semantic search missed a short, unaccented question	Lowering the threshold: would also accept unanswerable questions
+Filter by permission before retrieval	A restricted chunk never enters the prompt	Filtering the answer afterwards: fragile
+Refusal marker from the LLM	A fixed marker is testable; free-text "I don't know" is not	Parsing the wording of the answer
+In-memory NumPy index, cached on disk	A handful of documents; the simplest thing that works	pgvector or Azure AI Search, planned when the corpus grows
+Known limitations
+Tiny evaluation set (9 cases). The threshold and the results are not yet reliable.
+Answer checks are crude: the test looks for an expected string ("25", "60"). An LLM-as-judge with a rubric is planned.
+Access control is open by default: a document with no entry in acesso.json is public. A production system should deny by default, and take the user's groups from an identity provider, not from a function argument.
+Keyword search does not cross languages, and its stop-word list is hand-written.
+Naive chunking by character count, which can cut a sentence in half. No reranking.
+Fictional documents, written to make the expected answers unambiguous.
+Roadmap
+[ ] Grow the test set to 25+ cases (French and English questions, acronyms, adversarial prompts)
+[ ] LLM-as-judge evaluation, run in CI
+[ ] Structured logs (question, sources, versions, cost) for traceability
+[ ] FastAPI endpoint and deployment on Azure Container Apps (secrets in Key Vault, managed identity)
+[ ] Architecture documentation: C4 diagrams and decision records in docs/
+Troubleshooting
+ImportError: DLL load failed ... Application Control policy (Windows Smart App Control blocking a compiled dependency of transformers): installing kernels==0.19.1 solved it in my setup. The pinned requirements.txt already includes it.
+Symlink warnings from huggingface_hub on Windows are harmless; the cache works, using a bit more disk space.
